@@ -1,12 +1,9 @@
 package com.research.gaussiansplatting
 
-import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import android.opengl.Matrix
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
+import android.view.Surface
 
-class GaussianRenderer : GLSurfaceView.Renderer {
+class GaussianRenderer {
 
     private var fpsCallback: ((Float) -> Unit)? = null
     private var lastTime = System.nanoTime()
@@ -32,26 +29,17 @@ class GaussianRenderer : GLSurfaceView.Renderer {
     external fun nativeRender(viewMatrix: FloatArray, projectionMatrix: FloatArray)
     external fun nativeLoadPLY(path: String): Int
     external fun nativeCleanup()
+    external fun nativeCreateSurface(surface: Surface)
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+    fun init() {
         nativeInit()
-
-        // Set clear color to a dark grey
-        GLES30.glClearColor(0.1f, 0.1f, 0.1f, 1.0f)
-
-        // Disable depth testing. For our splatting method with blending,
-        // we rely on the GPU to blend sorted points, not discard them.
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-
-        // Enable blending
-        GLES30.glEnable(GLES30.GL_BLEND)
-        // This blending function is crucial for correct alpha compositing.
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
 
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES30.glViewport(0, 0, width, height)
+    fun createSurface(surface: Surface) {
+        nativeCreateSurface(surface)
+    }
 
+    fun resize(width: Int, height: Int) {
         val ratio = width.toFloat() / height.toFloat()
         // The near plane must be very close to see the model, and the far plane must be far enough to contain it.
         Matrix.frustumM(projectionMatrix, 0, -ratio, ratio, -1f, 1f, 0.1f, 1000f)
@@ -59,11 +47,34 @@ class GaussianRenderer : GLSurfaceView.Renderer {
         nativeResize(width, height)
     }
 
-    override fun onDrawFrame(gl: GL10?) {
-        calculateFPS()
+    private var isRendering = false
+    private var renderThread: Thread? = null
 
-        // Clear the color and depth buffers
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+    fun startRendering() {
+        if (isRendering) return
+        
+        isRendering = true
+        renderThread = Thread {
+            while (isRendering) {
+                render()
+                try {
+                    Thread.sleep(16) // ~60 FPS
+                } catch (e: InterruptedException) {
+                    break
+                }
+            }
+        }
+        renderThread?.start()
+    }
+
+    fun stopRendering() {
+        isRendering = false
+        renderThread?.interrupt()
+        renderThread = null
+    }
+
+    fun render() {
+        calculateFPS()
 
         // Update the view matrix based on user interaction
         updateViewMatrix()
@@ -130,6 +141,7 @@ class GaussianRenderer : GLSurfaceView.Renderer {
     }
 
     fun cleanup() {
+        stopRendering()
         nativeCleanup()
     }
 }

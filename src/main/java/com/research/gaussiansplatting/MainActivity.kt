@@ -3,8 +3,9 @@ package com.research.gaussiansplatting
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.view.Surface
+import android.view.SurfaceView
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -14,7 +15,7 @@ import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var glSurfaceView: GLSurfaceView
+    private lateinit var surfaceView: SurfaceView
     private lateinit var renderer: GaussianRenderer
     private lateinit var btnLoadModel: Button
     private lateinit var tvFps: TextView
@@ -33,13 +34,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         // Initialize views
-        glSurfaceView = findViewById(R.id.gl_surface_view)
+        surfaceView = findViewById(R.id.gl_surface_view)
         btnLoadModel = findViewById(R.id.btn_load_model)
         tvFps = findViewById(R.id.tv_fps)
         tvGaussianCount = findViewById(R.id.tv_gaussian_count)
-
-        // Setup OpenGL ES 3.0
-        glSurfaceView.setEGLContextClientVersion(3)
 
         // Create and set renderer
         renderer = GaussianRenderer()
@@ -49,12 +47,32 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        glSurfaceView.setRenderer(renderer)
-        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        // Setup surface for Vulkan rendering
+        surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                // Create Vulkan surface
+                renderer.createSurface(holder.surface)
+                
+                // Initialize Vulkan renderer
+                renderer.init()
+                
+                // Start rendering
+                renderer.startRendering()
+            }
+
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+                renderer.resize(width, height)
+            }
+
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                renderer.stopRendering()
+                renderer.cleanup()
+            }
+        })
 
         // Setup camera controller for touch input
         val cameraController = CameraController(renderer)
-        glSurfaceView.setOnTouchListener(cameraController)
+        surfaceView.setOnTouchListener(cameraController)
 
         // Setup file picker button
         btnLoadModel.setOnClickListener {
@@ -109,11 +127,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        glSurfaceView.onResume()
+        // Vulkan rendering is handled by the surface callback
     }
 
     override fun onPause() {
         super.onPause()
-        glSurfaceView.onPause()
+        // Vulkan rendering is handled by the surface callback
     }
 }
